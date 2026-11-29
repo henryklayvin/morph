@@ -14,12 +14,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Starts the real {@code morph web} command and talks to it the way the browser does. */
+/** Talks to a running {@code morph web} the way the browser does; by default it starts one in the test JVM. */
 final class WebSession implements AutoCloseable {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -27,19 +28,32 @@ final class WebSession implements AutoCloseable {
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final CompletableFuture<Integer> exit;
-    private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+    private final Supplier<String> output;
     private final URI base;
     private final String token;
 
     WebSession() throws Exception {
-        exit = CompletableFuture.supplyAsync(() -> Main.run(
+        this(new ByteArrayOutputStream());
+    }
+
+    private WebSession(ByteArrayOutputStream out) throws Exception {
+        this(() -> out.toString(StandardCharsets.UTF_8), CompletableFuture.supplyAsync(() -> Main.run(
                 new Terminal(out, out, StandardCharsets.UTF_8, false), "web", "--no-browser"),
-                task -> Thread.ofPlatform().daemon().start(task));
+                task -> Thread.ofPlatform().daemon().start(task)));
+    }
+
+    /**
+     * @param output everything the command has printed so far
+     * @param exit   completes with the exit code of the command
+     */
+    WebSession(Supplier<String> output, CompletableFuture<Integer> exit) throws Exception {
+        this.output = output;
+        this.exit = exit;
         Matcher link = LINK.matcher("");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (!link.reset(output()).find()) {
+        while (!link.reset(output.get()).find()) {
             if (System.nanoTime() > deadline) {
-                throw new AssertionError("morph web did not start: " + output());
+                throw new AssertionError("morph web did not start: " + output.get());
             }
             TimeUnit.MILLISECONDS.sleep(20);
         }
@@ -51,14 +65,18 @@ final class WebSession implements AutoCloseable {
     }
 
     String output() {
-        return out.toString(StandardCharsets.UTF_8);
+        return output.get();
+    }
+
+    JsonNode upload(String name, byte[] content) throws Exception {
+        return json(http.send(request("/api/v1/files").header("Content-Type", "application/octet-stream")
+                .header("X-Morph-Filename", URLEncoder.encode(name, StandardCharsets.UTF_8))
+                .POST(BodyPublishers.ofByteArray(content)).build(), BodyHandlers.ofString()));
     }
 
     /** Uploads, converts and downloads every result. */
     List<byte[]> convert(String name, byte[] content, String target, Map<String, String> options) throws Exception {
-        JsonNode file = json(http.send(request("/api/v1/files").header("Content-Type", "application/octet-stream")
-                .header("X-Morph-Filename", URLEncoder.encode(name, StandardCharsets.UTF_8))
-                .POST(BodyPublishers.ofByteArray(content)).build(), BodyHandlers.ofString()));
+        JsonNode file = upload(name, content);
         JsonNode job = json(http.send(request("/api/v1/jobs").header("Content-Type", "application/json")
                 .POST(BodyPublishers.ofString(JSON.writeValueAsString(Map.of("inputs",
                         List.of(file.get("id").asString()), "target", target, "options", options)))).build(),
