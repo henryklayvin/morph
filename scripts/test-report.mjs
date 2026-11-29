@@ -36,12 +36,18 @@ export function collect() {
         if (/<(failure|error)\b/.test(body)) {
           const message = /<(?:failure|error)\b[^>]*?\bmessage="([^"]*)"/.exec(body)?.[1] ?? '';
           const trace = /<!\[CDATA\[([\s\S]*?)\]\]>/.exec(body)?.[1] ?? '';
-          totals.failed.push({ name, detail: `${message}\n${trace.split('\n').slice(0, 8).join('\n')}`.trim() });
+          const detail = `${unescapeXml(message)}\n${trace.split('\n').slice(0, 8).join('\n')}`.trim();
+          totals.failed.push({ name, detail });
         }
       }
     }
   }
   return totals;
+}
+
+function unescapeXml(text) {
+  const entities = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', '#10': '\n', '#13': '\r', '#9': '\t' };
+  return text.replace(/&(lt|gt|quot|apos|amp|#10|#13|#9);/g, (_, entity) => entities[entity]);
 }
 
 export function summarize({ tests, skipped, failed }) {
