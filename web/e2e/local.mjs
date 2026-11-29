@@ -14,7 +14,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { annotate, annotateCrashes } from '../../scripts/annotate.mjs';
 
+annotateCrashes('Browser test');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const fixture = (name) => path.join(root, 'test-fixtures', name);
 const target = path.join(root, 'morph-cli', 'target');
@@ -39,7 +41,9 @@ async function step(name, action) {
     console.log(`ok    ${name}`);
   } catch (e) {
     failures++;
-    console.log(`FAIL  ${name}\n      ${String(e.stack ?? e).split('\n').slice(0, 6).join('\n      ')}`);
+    const detail = String(e.stack ?? e).split('\n').slice(0, 6);
+    console.log(`FAIL  ${name}\n      ${detail.join('\n      ')}`);
+    annotate('error', `Browser test: ${name}`, detail.join('\n'));
   }
 }
 
@@ -295,4 +299,5 @@ try {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 console.log(failures ? `\n${failures} step(s) failed` : '\nAll steps passed');
+if (!failures) annotate('notice', 'Browser test', `All steps passed on ${process.platform}`);
 process.exit(failures ? 1 : 0);
