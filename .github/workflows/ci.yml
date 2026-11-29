@@ -1,8 +1,9 @@
 name: CI
 
+# Branches named ci/** also run on push, so that changes to the checks can be tried before there is a pull request.
 on:
   push:
-    branches: [main]
+    branches: [main, 'ci/**']
   pull_request:
 
 permissions:
@@ -58,12 +59,24 @@ jobs:
       - run: npm run build:local
         working-directory: web
       - name: Build, test and enforce the Java 21 baseline
+        id: build
         run: ./mvnw -B clean verify -Prequire-web
         shell: bash
+      - name: Tests run and skipped
+        if: success() || failure()
+        run: node scripts/test-report.mjs "${{ matrix.os }} jdk${{ matrix.java }}"
+      # The two checks below need only the package, so each reports even when something else failed.
       - name: Browser test
-        if: runner.os != 'macOS'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: npm run e2e
         working-directory: web
+      # Ubuntu restricts unprivileged user namespaces: root creates the network namespace and drops back to the runner.
+      - name: Offline check (the kernel proves that nothing leaves the machine)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'Linux' }}
+        run: >-
+          sudo unshare --net -- sh -c "ip link set lo up &&
+          exec setpriv --reuid=$(id -u) --regid=$(id -g) --init-groups
+          env HOME='$HOME' PATH='$PATH' JAVA_HOME='$JAVA_HOME' GITHUB_ACTIONS=true node scripts/offline-check.mjs"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
