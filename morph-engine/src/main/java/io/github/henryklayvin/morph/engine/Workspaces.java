@@ -36,7 +36,11 @@ public final class Workspaces implements AutoCloseable {
 
     public Workspaces(Path parent) throws IOException {
         Files.createDirectories(parent);
-        this.session = Files.createTempDirectory(parent, PREFIX).toRealPath();
+        // Resolve links once, so that this session and the ones listed below are spelled the same way. The temporary
+        // directory of macOS goes through a link: not recognising its own session, a process would probe its own lock,
+        // lose it, and the next process would erase files still in use.
+        Path root = parent.toRealPath();
+        this.session = Files.createTempDirectory(root, PREFIX);
         LIVE.add(session);
         FileChannel channel = FileChannel.open(session.resolve(LOCK_NAME),
                 StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
@@ -49,7 +53,7 @@ public final class Workspaces implements AutoCloseable {
             throw e;
         }
         this.lockChannel = channel;
-        removeStale(parent);
+        removeStale(root);
     }
 
     /** Creates a fresh private directory. */

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -109,6 +110,36 @@ class InterruptionTest {
                 temp.resolve("next").toString());
         assertEquals(0, next.exitCode(), next.output());
         assertEquals(List.of(), leftovers(javaTemp));
+    }
+
+    /**
+     * Each run erases what dead processes left behind, so it must recognise the live ones. The temporary directory is
+     * reached through a symbolic link because that is the normal case on macOS ({@code /var}), where this failed.
+     */
+    @Test
+    void anotherRunNeverErasesTheFilesOfAProcessStillRunning() throws Exception {
+        try {
+            javaTemp = Files.createSymbolicLink(temp.resolve("link"), javaTemp);
+        } catch (IOException | UnsupportedOperationException e) {
+            // Accounts without the privilege (usual on Windows) still check the plain directory.
+        }
+        Child server = start("web", "--no-browser");
+        CompletableFuture<Integer> exit = server.exit().onExit().thenApply(Process::exitValue);
+        try (WebSession web = new WebSession(server::output, exit)) {
+            web.upload("private.png", Files.readAllBytes(FIXTURES.resolve("screenshot.png")));
+            List<Path> held = files(javaTemp.toRealPath());
+
+            // Twice: the first run must neither erase anything nor leave the server looking dead to the second.
+            for (String name : List.of("first", "second")) {
+                Child other = start("convert", FIXTURES.resolve("screenshot.png").toString(), "--to", "jpeg", "--dir",
+                        temp.resolve(name).toString());
+                assertEquals(0, other.exitCode(), other.output());
+            }
+
+            assertTrue(files(javaTemp.toRealPath()).containsAll(held), "files of the running server were erased");
+            web.convert("a.png", Files.readAllBytes(FIXTURES.resolve("screenshot.png")), "jpeg", Map.of());
+            assertEquals(0, web.shutdown());
+        }
     }
 
     private Child startLongConversion() throws Exception {
