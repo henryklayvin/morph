@@ -9,6 +9,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { annotate } from './annotate.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -59,17 +60,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const label = process.argv[2] ?? `${process.platform}`;
   const totals = collect();
   const unexpected = totals.skipped.filter((name) => !(MAY_SKIP[process.platform] ?? []).includes(name));
-  annotate('notice', `Tests ${label}`, summarize(totals));
-  for (const { name, detail } of totals.failed.slice(0, 8)) annotate('error', `${name} (${label})`, detail);
-  if (unexpected.length) annotate('error', `Unexpected skip (${label})`, unexpected.join(', '));
-  if (totals.tests === 0) annotate('error', `No reports (${label})`, 'No Surefire report was found.');
+  report('notice', `Tests ${label}`, summarize(totals));
+  for (const { name, detail } of totals.failed.slice(0, 8)) report('error', `${name} (${label})`, detail);
+  if (unexpected.length) report('error', `Unexpected skip (${label})`, unexpected.join(', '));
+  if (totals.tests === 0) report('error', `No reports (${label})`, 'No Surefire report was found.');
   process.exit(totals.tests === 0 || totals.failed.length || unexpected.length ? 1 : 0);
 }
 
-function annotate(level, title, message) {
+function report(level, title, message) {
   console.log(`${title}: ${message}`);
-  if (process.env.GITHUB_ACTIONS) {
-    const escape = (text) => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-    console.log(`::${level} title=${escape(title).replaceAll(':', '%3A').replaceAll(',', '%2C')}::${escape(message)}`);
-  }
+  annotate(level, title, message);
 }
