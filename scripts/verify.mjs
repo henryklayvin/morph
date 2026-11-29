@@ -7,9 +7,10 @@
  * JDKs: the one in JAVA_HOME (must be 21) and .tools/jdk-25, or whatever MORPH_JDKS lists (path separator between).
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { collect, summarize } from './test-report.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const web = path.join(root, 'web');
@@ -28,7 +29,7 @@ for (const jdk of jdks) {
   const env = { ...process.env, JAVA_HOME: jdk };
   const version = /version "([^"]+)"/.exec(String(spawnSync(path.join(jdk, 'bin', 'java'), ['-version']).stderr))?.[1];
   run(`Java ${version}: build and tests`, windows ? String.raw`.\mvnw.cmd` : './mvnw', ['-q', '-B', 'clean', 'verify', '-Prequire-web'], root, env);
-  summary.push(`Java ${version}: ${count()}`);
+  summary.push(`Java ${version}: ${summarize(collect())}`);
   if (!process.argv.includes('--skip-e2e')) {
     run(`Java ${version}: browser`, 'npm', ['run', '-s', 'e2e'], web, env);
     summary.push(`Java ${version}: browser test passed`);
@@ -38,23 +39,13 @@ console.log(`\n${summary.join('\n')}`);
 
 function run(name, command, args, cwd, env = process.env) {
   console.log(`\n== ${name}`);
-  // npm and mvnw are .cmd files on Windows and need the shell; every argument here is a constant.
-  const { status } = spawnSync(command, args, { cwd, env, stdio: 'inherit', shell: windows });
+  // npm and mvnw are .cmd files on Windows and need a shell. Node deprecates passing an argument list along with it
+  // (DEP0190), so the command line is joined here; every argument is a constant without spaces.
+  const options = { cwd, env, stdio: 'inherit' };
+  const { status } = windows
+    ? spawnSync([command, ...args].join(' '), { ...options, shell: true })
+    : spawnSync(command, args, options);
   if (status !== 0) fail(`${name} failed`);
-}
-
-function count() {
-  const totals = { tests: 0, failures: 0, errors: 0, skipped: 0 };
-  const modules = [root, path.join(root, 'providers')].flatMap((d) => readdirSync(d).map((n) => path.join(d, n)));
-  for (const module of modules) {
-    const reports = path.join(module, 'target', 'surefire-reports');
-    if (!existsSync(reports)) continue;
-    for (const file of readdirSync(reports).filter((n) => n.startsWith('TEST-') && n.endsWith('.xml'))) {
-      const suite = /<testsuite [^>]*>/.exec(readFileSync(path.join(reports, file), 'utf8'))?.[0] ?? '';
-      for (const key of Object.keys(totals)) totals[key] += Number(new RegExp(` ${key}="(\\d+)"`).exec(suite)?.[1] ?? 0);
-    }
-  }
-  return `${totals.tests} tests, ${totals.failures} failures, ${totals.errors} errors, ${totals.skipped} skipped`;
 }
 
 function fail(message) {
