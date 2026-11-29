@@ -30,7 +30,7 @@ testes. Nenhum princípio precisou ser alterado.
 | JUnit / ArchUnit | 6.1.3 / 1.5.1 | 17 / 8 | sim | sim | |
 | Vite / TypeScript / React | 8.3.8 / 7.0.2 / 19.3.1 | | | | Node 22.12+ |
 
-Todas executadas nos dois JDKs, em Windows e Linux. Em macOS, nada foi executado ainda.
+Todas executadas nos dois JDKs, em Windows, Linux e macOS (os três no CI).
 
 ## Riscos, por ordem de importância
 
@@ -46,7 +46,9 @@ Todas executadas nos dois JDKs, em Windows e Linux. Em macOS, nada foi executado
    máquinas. Declarado como limitação.
 6. **Cores.** PNG com perfil embutido é tratado como sRGB; perfis em JPEG são convertidos. Fotos Display P3 em PNG
    podem mudar levemente.
-7. **Multiplataforma.** O CI está escrito, mas ainda não foi executado em nenhum servidor.
+7. **Multiplataforma.** O CI cobre Windows, Linux e macOS, e já encontrou um defeito que só aparecia no macOS
+   ([relatório](relatorio-fase-0.md#atualização-de-2026-11-29)). Navegadores além do Chrome e do Edge continuam sem
+   teste.
 8. **Patentes e licenças de codecs** (H.264, AAC, HEVC). Usar FFmpeg instalado pela pessoa, não distribuí-lo, adia a
    questão.
 

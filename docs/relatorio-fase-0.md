@@ -3,6 +3,8 @@
 Data: 2026-11-25. Objetivo: comprovar que a arquitetura funciona, que CLI e Web usam o mesmo motor Java e que o
 processamento é local.
 
+> Este relatório registra a Fase 0 na data acima. O que mudou depois está em [Atualização](#atualização-de-2026-11-29).
+
 ## Conclusão
 
 Os três pontos estão comprovados, com JDK 21 e JDK 25, em Windows e Linux.
@@ -74,7 +76,8 @@ Pacote: 16 MB sem runtime; runtime reduzido: 47 MB.
 
 ## Limitações
 
-- macOS, Firefox e Safari não foram testados. O CI está escrito e **nunca foi executado**.
+- macOS, Firefox e Safari não foram testados. O CI está escrito e nunca foi executado (situação na data deste
+  relatório; veja a atualização).
 - Não há isolamento de processo ([ADR 0009](adr/0009-execucao-e-isolamento.md)).
 - O executável do `jpackage` foi gerado, mas não executado: o Windows bloqueou por falta de assinatura
   ([ADR 0012](adr/0012-distribuicao.md)).
@@ -84,6 +87,28 @@ Pacote: 16 MB sem runtime; runtime reduzido: 47 MB.
 - A CLI não percorre pastas (recursão é da Fase 2).
 - Os testes do PDF usam o índice de fontes real da conta (`%LOCALAPPDATA%\Morph\cache` no Windows).
 - Não há testes de carga prolongada nem de vazamento de memória.
+
+## Atualização de 2026-11-29
+
+O CI passou a rodar em Windows, Linux e macOS, com JDK 21 e 25, e os roteiros avulsos viraram testes do repositório.
+
+| O que roda no CI | Windows | Linux | macOS |
+|---|---|---|---|
+| Java, 216 testes | 1 pulado | todos | todos |
+| Navegador, 15 passos (Chrome) | sim | sim | sim |
+| Ctrl+C e morte do processo (`InterruptionTest`) | sim | sim | sim |
+| Conversão sem rede (`scripts/offline-check.mjs`) | | sim | |
+
+O único teste pulado no Windows do CI é o de permissões POSIX. O de links simbólicos roda lá; em contas sem esse
+privilégio, o usual, também é pulado.
+
+**Defeito encontrado ao ligar o macOS.** Quando o diretório temporário passa por um link simbólico, como no macOS, um
+segundo processo do Morph apagava os arquivos temporários de um que ainda estava rodando: um `morph convert` durante um
+`morph web` quebrava a sessão do navegador. Nada saía do computador: o erro era apagar cedo demais. Corrigido em
+`Workspaces`, com um teste que reproduz o caso.
+
+Continuam sem teste: Firefox, Safari, Ctrl+C no executável empacotado pelos lançadores e a verificação sem rede fora do
+Linux.
 
 ## Próxima etapa recomendada
 
