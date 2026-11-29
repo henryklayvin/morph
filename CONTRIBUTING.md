@@ -16,6 +16,16 @@ node scripts/verify.mjs
 
 Para incluir o JDK 25, extraia um em `.tools/jdk-25` (ignorado pelo Git) ou informe os JDKs em `MORPH_JDKS`.
 
+O CI roda em Windows, Linux e macOS, com JDK 21 e 25, nos pushes para `main` e para branches `ci/**` e em pull
+requests. Além dos testes:
+
+- `node scripts/test-report.mjs` reprova se algum teste for pulado onde não deveria. Um teste novo que só faz sentido em
+  parte dos sistemas precisa entrar na lista desse roteiro, com o motivo.
+- `InterruptionTest` envia Ctrl+C e mata processos reais. No Windows, usa o PowerShell para dar ao processo um console
+  próprio. Rodado em segundo plano por um shell POSIX, o Ctrl+C é ignorado e o teste falha.
+- `scripts/offline-check.mjs` (somente Linux) repete as conversões sem interface de rede; o comando está no topo do
+  arquivo.
+
 ## Escrever um Provider
 
 1. Crie `providers/morph-provider-<categoria>` dependendo apenas de `morph-contracts`.
