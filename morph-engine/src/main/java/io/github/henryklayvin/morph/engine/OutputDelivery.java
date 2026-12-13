@@ -7,15 +7,21 @@ import io.github.henryklayvin.morph.contracts.FormatDescriptor;
 import io.github.henryklayvin.morph.contracts.MorphException;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.UserPrincipal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Moves verified outputs to their destination. Readers never observe a partially written file: bytes are staged
@@ -25,6 +31,12 @@ import java.util.UUID;
 final class OutputDelivery {
 
     private static final int MAX_RENAME_ATTEMPTS = 10_000;
+    private static final String PART_PREFIX = ".morph-";
+    private static final String PART_SUFFIX = ".part";
+    private static final Pattern PART = Pattern.compile(Pattern.quote(PART_PREFIX)
+            + "\\p{XDigit}{8}(-\\p{XDigit}{4}){3}-\\p{XDigit}{12}" + Pattern.quote(PART_SUFFIX));
+    /** A delivery in progress keeps writing; one left untouched this long belongs to a process that died. */
+    static final Duration ABANDONED_AFTER = Duration.ofHours(1);
 
     private OutputDelivery() {
     }
@@ -65,10 +77,11 @@ final class OutputDelivery {
         try {
             Files.createDirectories(directory);
             for (Path file : produced) {
-                Path part = directory.resolve(".morph-" + UUID.randomUUID() + ".part");
+                Path part = directory.resolve(PART_PREFIX + UUID.randomUUID() + PART_SUFFIX);
                 staged.add(part);
                 Files.copy(file, part);
             }
+            removeAbandonedParts(directory, Files.getOwner(staged.getFirst(), LinkOption.NOFOLLOW_LINKS));
             String extension = extension(spec, target);
             for (int i = 0; i < produced.size(); i++) {
                 String base = produced.size() == 1 ? spec.baseName() : spec.baseName() + "-" + (i + 1);
@@ -118,6 +131,32 @@ final class OutputDelivery {
             Files.move(part, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException e) {
             Files.move(part, destination, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /**
+     * A process killed while delivering (a crash, {@code kill -9}, a power cut) leaves its staged copies here, in the
+     * user's folder, where the temporary-area clean-up never looks. Only Morph's exact names, only plain files of the
+     * same owner, and only when abandoned: anything else in the folder is never touched.
+     */
+    private static void removeAbandonedParts(Path directory, UserPrincipal owner) {
+        Instant threshold = Instant.now().minus(ABANDONED_AFTER);
+        try (DirectoryStream<Path> parts = Files.newDirectoryStream(directory, PART_PREFIX + "*" + PART_SUFFIX)) {
+            for (Path part : parts) {
+                try {
+                    BasicFileAttributes attributes = Files.readAttributes(part, BasicFileAttributes.class,
+                            LinkOption.NOFOLLOW_LINKS);
+                    if (PART.matcher(part.getFileName().toString()).matches() && attributes.isRegularFile()
+                            && attributes.lastModifiedTime().toInstant().isBefore(threshold)
+                            && owner.equals(Files.getOwner(part, LinkOption.NOFOLLOW_LINKS))) {
+                        Files.deleteIfExists(part);
+                    }
+                } catch (IOException ignored) {
+                    // Gone, locked or unreadable: none of it is a reason to fail this delivery.
+                }
+            }
+        } catch (IOException ignored) {
+            // Housekeeping only.
         }
     }
 

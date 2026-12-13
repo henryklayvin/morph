@@ -25,7 +25,9 @@ import io.github.henryklayvin.morph.contracts.StandardFormats;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -373,6 +375,30 @@ class MorphEngineTest {
             }
         }
         assertFalse(Files.exists(out));
+    }
+
+    @Test
+    void stagedCopiesAbandonedByADeadProcessAreErasedAtTheNextDelivery() throws Exception {
+        Files.createDirectories(out);
+        FileTime old = FileTime.from(Instant.now().minus(OutputDelivery.ABANDONED_AFTER).minusSeconds(60));
+        Path abandoned = aged(out.resolve(".morph-0f8fad5b-d9cb-469f-a165-70867728950e.part"), old);
+        Path fresh = Files.writeString(out.resolve(".morph-7c9e6679-7425-40de-944b-e07fc1f90ae7.part"), "writing");
+        // Never Morph's, whatever their age.
+        List<Path> others = List.of(aged(out.resolve(".morph-notes.part"), old), aged(out.resolve("film.part"), old),
+                aged(out.resolve(".morph-0F8FAD5B-D9CB-469F-A165-70867728950E.part.bak"), old));
+
+        try (MorphEngine engine = engine(FakeProvider.pngToJpeg(FakeProvider::writeJpeg))) {
+            engine.convert(request(ConflictPolicy.FAIL));
+        }
+        assertFalse(Files.exists(abandoned));
+        assertTrue(Files.exists(fresh));
+        others.forEach(p -> assertTrue(Files.exists(p), p.toString()));
+    }
+
+    private static Path aged(Path file, FileTime time) throws IOException {
+        Files.writeString(file, "partial result");
+        Files.setLastModifiedTime(file, time);
+        return file;
     }
 
     @Test
