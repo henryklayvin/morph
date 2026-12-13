@@ -5,13 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.henryklayvin.morph.application.MorphRuntime;
 import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.UnknownHostException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordingFile;
@@ -22,9 +27,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Privacy as a test: while real conversions run, the JVM's own flight recorder lists every socket operation and a
- * custom resolver lists every name lookup. Third-party code is observed exactly like ours.
+ * custom resolver lists every name lookup, in the Morph process and in every child process that converts. Third-party
+ * code is observed exactly like ours.
  */
-@Timeout(120)
+@Timeout(180)
 class LocalProcessingTest {
 
     private static final Path FIXTURES = Path.of("..", "test-fixtures");
@@ -42,16 +48,41 @@ class LocalProcessingTest {
         void run() throws Exception;
     }
 
+    /** What happened in the test JVM and in the children it started. */
+    private record Observed(List<RecordedEvent> sockets, List<String> lookups, int children) {
+    }
+
     @Test
     void theInstrumentsDetectNetworkActivity() throws Exception {
         assertThrows(UnknownHostException.class, () -> InetAddress.getByName("example.invalid"));
         assertEquals(List.of("example.invalid"), DnsRecorder.LOOKUPS);
-        List<RecordedEvent> events = record(() -> {
+        Observed observed = observe(() -> {
             try (WebSession web = new WebSession()) {
                 web.shutdown();
             }
         });
-        assertFalse(events.isEmpty(), "loopback HTTP traffic must be visible to the recorder");
+        assertFalse(observed.sockets().isEmpty(), "loopback HTTP traffic must be visible to the recorder");
+    }
+
+    /** The same instruments, placed in a child exactly as in the ones that convert, see what it does. */
+    @Test
+    void theInstrumentsAlsoSeeInsideChildProcesses() throws Exception {
+        try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+                ChildObservation children = new ChildObservation(temp.resolve("observation"))) {
+            List<String> command = new ArrayList<>(List.of(MorphRuntime.childProcesses().java().toString()));
+            command.addAll(MorphRuntime.childProcesses().jvmOptions());
+            command.addAll(List.of("-cp", System.getProperty("java.class.path"), NetworkProbe.class.getName(),
+                    Integer.toString(listener.getLocalPort())));
+            Process child = new ProcessBuilder(command).inheritIO().start();
+            try (Socket accepted = listener.accept()) {
+                accepted.getOutputStream().write(1);
+            }
+            assertTrue(child.waitFor(60, TimeUnit.SECONDS));
+            assertEquals(0, child.exitValue());
+            assertEquals(1, children.children());
+            assertEquals(List.of("probe.invalid"), children.lookups());
+            assertTrue(sockets(children.events()).stream().anyMatch(e -> e.getInt("port") == listener.getLocalPort()));
+        }
     }
 
     @Test
@@ -66,7 +97,7 @@ class LocalProcessingTest {
 
     @Test
     void theCliOpensNoSocketAtAll() throws Exception {
-        List<RecordedEvent> events = record(() -> {
+        Observed observed = observe(() -> {
             assertEquals(0, Cli.run("convert", FIXTURES.resolve("screenshot.png").toString(),
                     FIXTURES.resolve("quadrants.jpg").toString(), "--to", "webp", "--dir", temp.toString()).exit());
             assertEquals(0, Cli.run("convert", FIXTURES.resolve("screenshot.png").toString(), "--to", "pdf", "--dir",
@@ -76,13 +107,14 @@ class LocalProcessingTest {
             Cli.run("formats");
             Cli.run("doctor");
         });
-        assertEquals(List.of(), events.stream().map(LocalProcessingTest::remote).toList());
-        assertEquals(List.of(), DnsRecorder.LOOKUPS);
+        assertEquals(4, observed.children(), "every conversion ran in a child that was observed");
+        assertEquals(List.of(), observed.sockets().stream().map(LocalProcessingTest::remote).toList());
+        assertEquals(List.of(), observed.lookups());
     }
 
     @Test
     void morphLocalTalksToLoopbackOnly() throws Exception {
-        List<RecordedEvent> events = record(() -> {
+        Observed observed = observe(() -> {
             try (WebSession web = new WebSession()) {
                 web.convert("a.png", Files.readAllBytes(FIXTURES.resolve("screenshot.png")), "webp", Map.of());
                 web.convert("a.png", Files.readAllBytes(FIXTURES.resolve("screenshot.png")), "pdf", Map.of());
@@ -91,29 +123,39 @@ class LocalProcessingTest {
                 web.shutdown();
             }
         });
-        assertFalse(events.isEmpty());
-        for (RecordedEvent event : events) {
+        assertEquals(3, observed.children());
+        assertFalse(observed.sockets().isEmpty());
+        for (RecordedEvent event : observed.sockets()) {
             assertTrue(isLocal(event.getString("host"), event.getString("address")), remote(event));
         }
-        assertEquals(List.of(), DnsRecorder.LOOKUPS);
+        assertEquals(List.of(), observed.lookups());
     }
 
-    private List<RecordedEvent> record(Action action) throws Exception {
+    private Observed observe(Action action) throws Exception {
         Path file = temp.resolve("network.jfr");
-        try (Recording recording = new Recording()) {
-            recording.enable("jdk.SocketRead").withThreshold(Duration.ZERO);
-            recording.enable("jdk.SocketWrite").withThreshold(Duration.ZERO);
-            recording.start();
-            action.run();
-            recording.stop();
-            recording.dump(file);
+        try (ChildObservation children = new ChildObservation(temp.resolve("observation"))) {
+            try (Recording recording = new Recording()) {
+                recording.enable("jdk.SocketRead").withThreshold(Duration.ZERO);
+                recording.enable("jdk.SocketWrite").withThreshold(Duration.ZERO);
+                recording.start();
+                action.run();
+                recording.stop();
+                recording.dump(file);
+            }
+            List<RecordedEvent> events = new ArrayList<>(sockets(RecordingFile.readAllEvents(file)));
+            events.addAll(sockets(children.events()));
+            List<String> lookups = new ArrayList<>(DnsRecorder.LOOKUPS);
+            lookups.addAll(children.lookups());
+            Files.delete(file);
+            return new Observed(events, lookups, children.children());
         }
-        List<RecordedEvent> events = RecordingFile.readAllEvents(file).stream()
+    }
+
+    private static List<RecordedEvent> sockets(List<RecordedEvent> events) {
+        return events.stream()
                 .filter(e -> e.getEventType().getName().startsWith("jdk.Socket"))
                 .filter(e -> e.hasField("address") && e.getString("address") != null)
                 .toList();
-        Files.delete(file);
-        return events;
     }
 
     /**
@@ -126,5 +168,23 @@ class LocalProcessingTest {
 
     private static String remote(RecordedEvent event) {
         return event.getEventType().getName() + " " + event.getString("address") + ":" + event.getInt("port");
+    }
+
+    /** Started as a child process by the control test: one lookup, one loopback connection. */
+    public static final class NetworkProbe {
+        private NetworkProbe() {
+        }
+
+        public static void main(String[] args) throws Exception {
+            try {
+                InetAddress.getByName("probe.invalid");
+            } catch (UnknownHostException expected) {
+                // Refused by the recorder, which is the point.
+            }
+            try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), Integer.parseInt(args[0]))) {
+                socket.getInputStream().read();
+            }
+            System.exit(0);
+        }
     }
 }

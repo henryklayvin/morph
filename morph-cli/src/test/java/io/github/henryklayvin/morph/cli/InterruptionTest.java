@@ -98,11 +98,19 @@ class InterruptionTest {
     @Test
     void theNextRunErasesWhatAKilledProcessLeftBehind() throws Exception {
         Child morph = startLongConversion();
-        await(morph, "temporary files of a conversion", () -> files(javaTemp).size() > 1);
+        await(morph, "a conversion running in a child process",
+                () -> files(javaTemp).size() > 1 && morph.morph().descendants().findAny().isPresent());
+        List<ProcessHandle> converting = morph.morph().descendants().toList();
 
         morph.kill();
 
         assertNotEquals(0, morph.exitCode());
+        // The children notice that their engine is gone and end without being told.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (converting.stream().anyMatch(ProcessHandle::isAlive) && System.nanoTime() < deadline) {
+            TimeUnit.MILLISECONDS.sleep(50);
+        }
+        assertEquals(List.of(), converting.stream().filter(ProcessHandle::isAlive).toList(), "orphans");
         // Proves the clean-up below has something to do: a killed process cannot erase anything.
         assertTrue(files(javaTemp).size() > 0, "expected leftovers");
 

@@ -6,6 +6,7 @@ import io.github.henryklayvin.morph.contracts.ConversionProvider;
 import io.github.henryklayvin.morph.engine.EngineConfig;
 import io.github.henryklayvin.morph.engine.MorphEngine;
 import io.github.henryklayvin.morph.local.LocalServer;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +60,10 @@ final class DoctorCommand implements Callable<Integer> {
                         "  " + d.name(), true, d.license() + " - " + d.requirement())));
             }
         }
+        // Conversions run in child processes started with this runtime's java (docs/adr/0015).
+        boolean isolated = Files.isExecutable(MorphRuntime.childProcesses().java());
+        checks.add(new Check("Conversões isoladas", isolated, isolated ? "cada uma em um processo próprio"
+                : "o executável java deste runtime não foi encontrado; as conversões não podem ser feitas"));
         checks.add(new Check("Interface Web", LocalServer.hasUserInterface(),
                 LocalServer.hasUserInterface() ? "incluída" : "não incluída nesta compilação"));
 

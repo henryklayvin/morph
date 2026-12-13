@@ -115,8 +115,10 @@ class ArchitectureTest {
     }
 
     @Test
-    void childProcessesAreStartedInASinglePlace() {
+    void childProcessesAreStartedInFewPlaces() {
+        // The browser, and the isolated conversions (docs/adr/0015).
         noClasses().that().doNotHaveFullyQualifiedName(ROOT + ".cli.BrowserLauncher")
+                .and().doNotHaveFullyQualifiedName(ROOT + ".engine.ChildProcessRunner")
                 .should().dependOnClassesThat().haveFullyQualifiedName("java.lang.ProcessBuilder")
                 .orShould().callMethod(Runtime.class, "exec", String.class)
                 .orShould().callMethod(Runtime.class, "exec", String[].class)

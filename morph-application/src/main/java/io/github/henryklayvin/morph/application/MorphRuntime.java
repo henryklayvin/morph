@@ -2,9 +2,11 @@ package io.github.henryklayvin.morph.application;
 
 import io.github.henryklayvin.morph.contracts.ConversionProvider;
 import io.github.henryklayvin.morph.engine.EngineConfig;
+import io.github.henryklayvin.morph.engine.Isolation;
 import io.github.henryklayvin.morph.engine.MorphEngine;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -20,6 +22,9 @@ import java.util.ServiceLoader;
  */
 public final class MorphRuntime implements AutoCloseable {
 
+    /** Extra options for the JVMs that run conversions, one per line. */
+    public static final String WORKER_OPTIONS_PROPERTY = "morph.worker.jvmOptions";
+
     private final MorphEngine engine;
     private final List<String> providerFailures;
 
@@ -29,10 +34,36 @@ public final class MorphRuntime implements AutoCloseable {
     }
 
     public static MorphRuntime start(EngineConfig config) throws IOException {
+        List<String> failures = new ArrayList<>();
+        return new MorphRuntime(new MorphEngine(config, loadProviders(failures)), failures);
+    }
+
+    /**
+     * Conversions in child processes, each started from this same installation with the same providers
+     * (docs/adr/0015).
+     */
+    public static Isolation childProcesses() {
+        boolean windows = System.getProperty("os.name").startsWith("Windows");
+        Path java = Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java");
+        List<String> options = new ArrayList<>(List.of("--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true",
+                        // Running out of memory ends the child at once, and the engine reports it.
+                        "-XX:+ExitOnOutOfMemoryError",
+                        // One conversion, one thread of work: the simplest collector starts fastest and uses least.
+                        "-XX:+UseSerialGC"));
+        // Diagnostics, and the tests that watch what the children do: further options, one per line.
+        String extra = System.getProperty(WORKER_OPTIONS_PROPERTY);
+        if (extra != null) {
+            extra.lines().filter(line -> !line.isBlank()).forEach(options::add);
+        }
+        return Isolation.childProcess(java, System.getProperty("java.class.path"), WorkerMain.class.getName(),
+                options);
+    }
+
+    /** @param failures receives the reason of every provider that could not be loaded */
+    static List<ConversionProvider> loadProviders(List<String> failures) {
         // Conversions never need a display, and AWT must not try to open one on servers or over SSH.
         System.setProperty("java.awt.headless", "true");
         List<ConversionProvider> providers = new ArrayList<>();
-        List<String> failures = new ArrayList<>();
         Iterator<ConversionProvider> iterator = ServiceLoader
                 .load(ConversionProvider.class, MorphRuntime.class.getClassLoader()).iterator();
         while (true) {
@@ -46,7 +77,7 @@ public final class MorphRuntime implements AutoCloseable {
                 failures.add(e.getMessage());
             }
         }
-        return new MorphRuntime(new MorphEngine(config, providers), failures);
+        return providers;
     }
 
     public MorphEngine engine() {

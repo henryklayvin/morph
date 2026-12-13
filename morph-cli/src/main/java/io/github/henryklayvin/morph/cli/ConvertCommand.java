@@ -101,7 +101,8 @@ final class ConvertCommand implements Callable<Integer> {
     public Integer call() throws Exception {
         checkArguments();
         int workers = merge ? 1 : Math.min(files.size(), EngineConfig.defaultWorkers());
-        MorphRuntime runtime = MorphRuntime.start(EngineConfig.withWorkers(workers));
+        MorphRuntime runtime = MorphRuntime.start(EngineConfig.withWorkers(workers)
+                .withIsolation(MorphRuntime.childProcesses()));
         // Ctrl+C: cancels running conversions and erases temporary files before the process ends.
         Thread hook = new Thread(runtime::close, "morph-shutdown");
         Runtime.getRuntime().addShutdownHook(hook);

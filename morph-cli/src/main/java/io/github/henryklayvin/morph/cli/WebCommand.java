@@ -36,7 +36,8 @@ final class WebCommand implements Callable<Integer> {
         if (port < 0 || port > 65535) {
             throw MorphCommand.misuse(spec, "--port precisa estar entre 0 e 65535.");
         }
-        MorphRuntime runtime = MorphRuntime.start(EngineConfig.withWorkers(EngineConfig.defaultWorkers()));
+        MorphRuntime runtime = MorphRuntime.start(EngineConfig.withWorkers(EngineConfig.defaultWorkers())
+                .withIsolation(MorphRuntime.childProcesses()));
         LocalServer server;
         try {
             server = LocalServer.start(runtime, LocalServer.Options.defaults().withPort(port), this::announce);

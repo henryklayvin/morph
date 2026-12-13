@@ -87,7 +87,7 @@ class HostileContentTest {
                 convert(png, target);
             }
         });
-        trace.assertClean();
+        trace.assertClean(6);
     }
 
     @Test
@@ -97,7 +97,7 @@ class HostileContentTest {
             convert(pdf, "png");
             convert(pdf, "jpeg");
         });
-        trace.assertClean();
+        trace.assertClean(2);
     }
 
     private void convert(Path input, String target) {
@@ -121,28 +121,41 @@ class HostileContentTest {
         void run() throws Exception;
     }
 
-    private record Trace(boolean readSecret, List<String> lookups, List<String> sockets) {
-        void assertClean() {
+    /** @param children conversions that ran, and were observed, in child processes */
+    private record Trace(boolean readSecret, List<String> lookups, List<String> sockets, int children) {
+        void assertClean(int conversions) {
+            assertEquals(conversions, children, "every conversion must have been observed");
             assertFalse(readSecret, "a local file named inside the document was read");
             assertEquals(List.of(), lookups, "names were looked up");
             assertEquals(List.of(), sockets, "connections were attempted");
         }
     }
 
+    /** In this JVM and in the children that convert. */
     private Trace watch(Action action) throws Exception {
         Path file = temp.resolve("trace.jfr");
-        try (Recording recording = new Recording()) {
-            for (String event : List.of("jdk.FileRead", "jdk.SocketRead", "jdk.SocketWrite")) {
-                recording.enable(event).withThreshold(Duration.ZERO);
+        List<RecordedEvent> events;
+        List<String> lookups;
+        int children;
+        try (ChildObservation observation = new ChildObservation(temp.resolve("observation"))) {
+            try (Recording recording = new Recording()) {
+                for (String event : List.of("jdk.FileRead", "jdk.SocketRead", "jdk.SocketWrite")) {
+                    recording.enable(event).withThreshold(Duration.ZERO);
+                }
+                recording.start();
+                action.run();
+                recording.stop();
+                recording.dump(file);
             }
-            recording.start();
-            action.run();
-            recording.stop();
-            recording.dump(file);
+            events = new ArrayList<>(RecordingFile.readAllEvents(file));
+            events.addAll(observation.events());
+            lookups = new ArrayList<>(DnsRecorder.LOOKUPS);
+            lookups.addAll(observation.lookups());
+            children = observation.children();
         }
         boolean readSecret = false;
         List<String> sockets = new ArrayList<>();
-        for (RecordedEvent event : RecordingFile.readAllEvents(file)) {
+        for (RecordedEvent event : events) {
             String name = event.getEventType().getName();
             if (name.equals("jdk.FileRead") && secret.toString().equals(event.getString("path"))) {
                 readSecret = true;
@@ -151,7 +164,7 @@ class HostileContentTest {
             }
         }
         Files.delete(file);
-        return new Trace(readSecret, List.copyOf(DnsRecorder.LOOKUPS), sockets);
+        return new Trace(readSecret, lookups, sockets, children);
     }
 
     // ---- hostile files ----
