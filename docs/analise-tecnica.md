@@ -13,7 +13,7 @@ testes. Nenhum princípio precisou ser alterado.
 |---|---|---|
 | Resultado igual na Web e no terminal | Igual, byte a byte, entre CLI e Morph Local; **equivalente** no site público | Navegadores usam codificadores próprios ([ADR 0010](adr/0010-interface-web.md)) |
 | Seis módulos de Providers desde o início | Dois, os que têm código | Módulos vazios não provam nada |
-| Timeout para operações | Cooperativo; isolamento por processo antes da Fase 5 | A JVM não mata threads ([ADR 0009](adr/0009-execucao-e-isolamento.md)) |
+| Timeout para operações | Cada conversão num processo próprio, morto no tempo limite | A JVM não mata threads ([ADR 0009](adr/0009-execucao-e-isolamento.md), [ADR 0015](adr/0015-isolamento-por-processo.md)) |
 | TwelveMonkeys e "bibliotecas para WebP" | TwelveMonkeys só **lê** WebP; gravar exige código nativo | [ADR 0006](adr/0006-imagens-e-webp.md) |
 | Pacotes com `jpackage` | Viável, mas exige assinatura de código | Windows bloqueou o executável não assinado ([ADR 0012](adr/0012-distribuicao.md)) |
 
@@ -39,7 +39,8 @@ Todas executadas nos dois JDKs, em Windows, Linux e macOS (os três no CI).
    perfil do LibreOffice isolado, com vínculos e conteúdo ativo bloqueados; FFmpeg com `-protocol_whitelist file,pipe`;
    processo filho sem rede onde o sistema permitir; e o teste de rede do Linux aplicado a cada ferramenta.
    O mesmo vale para SVG, HTML, XML (XXE) e EPUB.
-2. **Sem isolamento, um arquivo hostil pode prender um trabalhador ou esgotar a memória.** Ver ADR 0009.
+2. **Um arquivo hostil prendia um trabalhador ou esgotava a memória.** Resolvido pelo isolamento por processo
+   ([ADR 0015](adr/0015-isolamento-por-processo.md)); falta impedir a rede do processo filho no nível do sistema.
 3. **Assinatura de código.** Sem ela, a versão para pessoas comuns não abre no Windows 11 com controle de aplicativos.
 4. **`webp4j` é pequeno** (cerca de 70 estrelas, um mantenedor). Contido em uma classe e substituível.
 5. **Fontes.** PDFs sem fontes incorporadas mudam conforme as fontes instaladas: as imagens podem diferir entre

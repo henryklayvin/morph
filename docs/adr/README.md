@@ -12,9 +12,10 @@ Uma decisão por arquivo. Uma decisão aceita não é reescrita: se mudar, um no
 | [0006](0006-imagens-e-webp.md) | Imagens: decodificação na JVM, libwebp só para gravar | Aceita |
 | [0007](0007-pdf.md) | PDF com PDFBox em modo estrito | Aceita |
 | [0008](0008-morph-local.md) | Morph Local: Javalin, loopback e autenticação | Aceita |
-| [0009](0009-execucao-e-isolamento.md) | Execução no processo agora, isolamento antes da Fase 5 | Aceita, com pendência |
+| [0009](0009-execucao-e-isolamento.md) | Execução no processo agora, isolamento antes da Fase 5 | Aceita; pendência resolvida pela 0015 |
 | [0010](0010-interface-web.md) | Uma interface, backends intercambiáveis, contrato fixado em arquivo | Aceita |
 | [0011](0011-temporarios-e-logs.md) | Arquivos temporários privados e ausência de logs | Aceita |
 | [0012](0012-distribuicao.md) | Distribuição: jlink, jpackage e assinatura | Proposta |
 | [0013](0013-licenca-e-identidade.md) | Licença Apache-2.0 e identificadores `io.github.henryklayvin.morph` | Aceita |
 | [0014](0014-dependencias.md) | Política de dependências | Aceita |
+| [0015](0015-isolamento-por-processo.md) | Cada conversão em um processo próprio | Aceita |

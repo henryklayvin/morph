@@ -13,8 +13,8 @@
 | Camada | Prova | Onde |
 |---|---|---|
 | Código do Morph | nenhuma classe pode referenciar APIs que abrem conexões | `ArchitectureTest.nothingOpensConnections` |
-| JVM, incluindo bibliotecas | Flight Recorder lista todo socket durante conversões: nenhum na CLI, só loopback no Local | `LocalProcessingTest` |
-| DNS | resolvedor substituído nos testes; nenhuma consulta é feita | `DnsRecorder` |
+| JVM, incluindo bibliotecas | Flight Recorder lista todo socket durante conversões, no Morph e em cada processo de conversão: nenhum na CLI, só loopback no Local | `LocalProcessingTest` |
+| DNS | resolvedor substituído nos testes, também nos processos de conversão; nenhuma consulta é feita | `DnsRecorder` |
 | Sistema operacional | Linux sem interface de rede: todas as conversões nas duas entradas e zero tentativas de saída no kernel | `scripts/offline-check.mjs`, no CI |
 | Navegador | toda requisição da página foi para o próprio Morph; sete formas de envio bloqueadas pela CSP | `web/e2e/local.mjs` |
 | Arquivos | área temporária vazia após sucesso, falha, cancelamento, Ctrl+C e, na execução seguinte, após morte do processo | `WorkspacesTest`, `MorphEngineTest`, `InterruptionTest` |
@@ -29,6 +29,7 @@ Cada instrumento tem um controle positivo: o teste também prova que ele detecta
 | Ameaça | Defesa |
 |---|---|
 | Arquivo malicioso (bomba, truncado, corrompido) | limites lidos do cabeçalho antes de alocar; decodificadores Java; testes com arquivos danificados |
+| Arquivo que trava, esgota a memória ou derruba o decodificador | cada conversão num processo próprio, morto no tempo limite e com memória limitada pelo sistema; o Morph continua |
 | Extensão mentirosa | detecção por conteúdo |
 | Nome de arquivo hostil | `FileNames`: separadores, controle, `:` do NTFS, nomes de dispositivo do Windows (inclusive `COM¹`, `CONIN$` e `con .png`), inversão de texto Unicode |
 | Sobrescrita e corrida de arquivos | reserva exclusiva e troca atômica |
@@ -44,8 +45,10 @@ Cada instrumento tem um controle positivo: o teste também prova que ele detecta
 
 ## Riscos residuais
 
-- **Sem isolamento de processo.** Um laço infinito em um decodificador não pode ser interrompido
-  ([ADR 0009](adr/0009-execucao-e-isolamento.md)).
+- **O processo de conversão ainda tem rede.** Cada conversão roda num processo próprio, que é morto no tempo limite,
+  tem memória limitada pelo sistema e não derruba o Morph ao falhar ([ADR 0015](adr/0015-isolamento-por-processo.md)).
+  Mas o sistema operacional ainda não o impede de abrir conexões; hoje isso é garantido pelo código e pelos testes,
+  que observam também esses processos.
 - **Morte do processo durante a entrega** (queda, `kill -9`, falta de energia) pode deixar na pasta de destino arquivos
   `.morph-<uuid>.part` com o resultado, apagados pela próxima entrega na mesma pasta depois de uma hora parados, e
   arquivos vazios com o nome reservado, que ficam. Com Ctrl+C, o Morph espera até 5 segundos pela entrega em andamento.
@@ -58,8 +61,7 @@ Cada instrumento tem um controle positivo: o teste também prova que ele detecta
   os arquivos da pessoa, mas pode encerrar o Morph Local e ocupar a área temporária.
 - O Morph Local não limita a quantidade de conversões guardadas; cada uma respeita o limite de saída, e tudo é apagado
   ao encerrar ou após uma hora sem uso.
-- **libwebp** é código nativo no processo. Recebe apenas pixels, nunca arquivos.
-- Limites de memória são estimativas; falta de memória é capturada e reportada, mas pode afetar trabalhos paralelos.
+- **libwebp** é código nativo. Roda no processo de conversão e recebe apenas pixels, nunca arquivos.
 - Imagens usadas como máscara ou padrão dentro de um PDF não passam pelo limite prévio de pixels.
 - O tamanho da saída é conferido após a gravação; um arquivo patológico pode ocupar disco temporariamente.
 - Programas na mesma conta podem ler o que a pessoa pode ler. Fora de alcance.

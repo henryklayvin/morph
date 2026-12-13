@@ -1,6 +1,6 @@
 # 0009. Execução no processo agora, isolamento antes da Fase 5
 
-**Situação:** aceita, com pendência
+**Situação:** aceita; a pendência foi resolvida pela [ADR 0015](0015-isolamento-por-processo.md), exceto a rede
 
 ## Decisão
 
