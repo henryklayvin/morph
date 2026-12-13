@@ -1,9 +1,9 @@
 name: CI
 
-# Branches named ci/** also run on push, so that changes to the checks can be tried before there is a pull request.
+# Every push runs, on any branch, so that work can be checked before there is a pull request. Pull requests then run
+# only when they come from a fork; from this repository their branch has already run.
 on:
   push:
-    branches: [main, 'ci/**']
   pull_request:
 
 permissions:
@@ -16,6 +16,8 @@ concurrency:
 # Actions are pinned by commit: tags can be moved by whoever controls the action.
 jobs:
   interface:
+    # Every other job depends on this one, so this condition applies to all of them.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
