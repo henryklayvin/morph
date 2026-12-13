@@ -60,6 +60,11 @@ jobs:
         working-directory: web
       - run: npm run build:local
         working-directory: web
+      # Ubuntu forbids unprivileged user namespaces by default; most other distributions allow them. Allowed here so
+      # that the network sandbox of the conversions is exercised (docs/adr/0016); Windows covers its absence.
+      - name: Allow unprivileged user namespaces
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build, test and enforce the Java 21 baseline
         id: build
         # Windows uses its own wrapper, as people on Windows do: the sh one needs unzip, which Git Bash may lack.

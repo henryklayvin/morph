@@ -4,6 +4,7 @@ import io.github.henryklayvin.morph.contracts.ConversionProvider;
 import io.github.henryklayvin.morph.engine.EngineConfig;
 import io.github.henryklayvin.morph.engine.Isolation;
 import io.github.henryklayvin.morph.engine.MorphEngine;
+import io.github.henryklayvin.morph.engine.NetworkSandbox;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -56,7 +57,7 @@ public final class MorphRuntime implements AutoCloseable {
             extra.lines().filter(line -> !line.isBlank()).forEach(options::add);
         }
         return Isolation.childProcess(java, System.getProperty("java.class.path"), WorkerMain.class.getName(),
-                options);
+                options).withSandbox(NetworkSandbox.detect());
     }
 
     /** @param failures receives the reason of every provider that could not be loaded */

@@ -116,9 +116,10 @@ class ArchitectureTest {
 
     @Test
     void childProcessesAreStartedInFewPlaces() {
-        // The browser, and the isolated conversions (docs/adr/0015).
+        // The browser, the isolated conversions and the probe of the network sandbox (docs/adr/0015, 0016).
         noClasses().that().doNotHaveFullyQualifiedName(ROOT + ".cli.BrowserLauncher")
                 .and().doNotHaveFullyQualifiedName(ROOT + ".engine.ChildProcessRunner")
+                .and().doNotHaveFullyQualifiedName(ROOT + ".engine.NetworkSandbox")
                 .should().dependOnClassesThat().haveFullyQualifiedName("java.lang.ProcessBuilder")
                 .orShould().callMethod(Runtime.class, "exec", String.class)
                 .orShould().callMethod(Runtime.class, "exec", String[].class)

@@ -18,6 +18,9 @@ const MAY_SKIP = {
   win32: [
     'WorkspacesTest.directoriesArePrivateOnPosix', // there are no POSIX permissions on NTFS
     'WorkspacesTest.deletionDoesNotFollowSymbolicLinks', // creating links needs a privilege most accounts lack
+    // Windows offers no network sandbox without administrator rights (docs/adr/0016).
+    'NetworkSandboxTest.inTheSandboxNothingGetsOut',
+    'NetworkSandboxTest.aSandboxedConverterIsStillKilledAtTheTimeout',
   ],
 };
 
