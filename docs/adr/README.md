@@ -19,3 +19,4 @@ Uma decisão por arquivo. Uma decisão aceita não é reescrita: se mudar, um no
 | [0013](0013-licenca-e-identidade.md) | Licença Apache-2.0 e identificadores `io.github.henryklayvin.morph` | Aceita |
 | [0014](0014-dependencias.md) | Política de dependências | Aceita |
 | [0015](0015-isolamento-por-processo.md) | Cada conversão em um processo próprio | Aceita |
+| [0016](0016-processos-sem-rede.md) | Processos de conversão sem rede | Aceita |

@@ -1,6 +1,7 @@
 # 0015. Cada conversão em um processo próprio
 
-**Situação:** aceita. Resolve a pendência da [ADR 0009](0009-execucao-e-isolamento.md), exceto a rede (abaixo).
+**Situação:** aceita. Resolve a pendência da [ADR 0009](0009-execucao-e-isolamento.md); a rede ficou para a
+[ADR 0016](0016-processos-sem-rede.md).
 
 ## Contexto
 
@@ -66,8 +67,5 @@ Cerca de 0,2 a 0,7 s por arquivo, o início de uma JVM. Nas conversões que já 
 
 ## O que fica pendente
 
-- **Rede no nível do sistema operacional.** O filho ainda poderia abrir conexões, se algum código o fizesse. As
-  garantias atuais valem para ele também: nenhuma classe do Morph abre conexões, os testes observam os filhos e o CI
-  roda as conversões num Linux sem rede. Antes de LibreOffice e FFmpeg, o filho deve nascer sem rede onde o sistema
-  permitir (espaço de rede próprio no Linux, por exemplo).
+- **Rede no nível do sistema operacional.** Resolvida no Linux e no macOS pela [ADR 0016](0016-processos-sem-rede.md).
 - **Reaproveitar processos** para lotes grandes, ou reduzir o início da JVM com AppCDS, se o custo incomodar.

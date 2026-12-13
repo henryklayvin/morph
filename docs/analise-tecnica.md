@@ -40,7 +40,8 @@ Todas executadas nos dois JDKs, em Windows, Linux e macOS (os três no CI).
    processo filho sem rede onde o sistema permitir; e o teste de rede do Linux aplicado a cada ferramenta.
    O mesmo vale para SVG, HTML, XML (XXE) e EPUB.
 2. **Um arquivo hostil prendia um trabalhador ou esgotava a memória.** Resolvido pelo isolamento por processo
-   ([ADR 0015](adr/0015-isolamento-por-processo.md)); falta impedir a rede do processo filho no nível do sistema.
+   ([ADR 0015](adr/0015-isolamento-por-processo.md)). O processo nasce sem rede no Linux e no macOS
+   ([ADR 0016](adr/0016-processos-sem-rede.md)); no Windows, ainda não.
 3. **Assinatura de código.** Sem ela, a versão para pessoas comuns não abre no Windows 11 com controle de aplicativos.
 4. **`webp4j` é pequeno** (cerca de 70 estrelas, um mantenedor). Contido em uma classe e substituível.
 5. **Fontes.** PDFs sem fontes incorporadas mudam conforme as fontes instaladas: as imagens podem diferir entre
