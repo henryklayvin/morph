@@ -7,6 +7,7 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -36,8 +37,16 @@ final class RequestGuard {
             "Permissions-Policy", "camera=(), microphone=(), geolocation=()",
             "Cache-Control", "no-store");
 
+    /** Upper bound on open windows, so that a flood of redeemed codes cannot grow memory without limit. */
+    static final int MAX_SESSIONS = 64;
+
     private final SecureRandom random = new SecureRandom();
-    private final String token = randomSecret();
+    /**
+     * One token per redeemed link, each naming its own session: files and conversions belong to the window that
+     * created them. Whoever redeems a code in someone else's place, for instance after reading it from the list of
+     * processes, gets a session of their own and sees nothing of the others.
+     */
+    private final Map<String, String> sessionsByToken = new ConcurrentHashMap<>();
     private final AtomicReference<String> launchCode = new AtomicReference<>(randomSecret());
     private final Consumer<String> onNewCode;
     private volatile Set<String> hosts = Set.of();
@@ -74,15 +83,21 @@ final class RequestGuard {
         }
     }
 
-    /** Runs before every API call except the code exchange. */
-    void checkToken(Context ctx) {
+    /**
+     * Runs before every API call except the code exchange.
+     *
+     * @return the session the request belongs to
+     */
+    String checkToken(Context ctx) {
         String header = ctx.header("Authorization");
-        if (header == null || !header.startsWith("Bearer ") || !same(header.substring(7), token)) {
+        String session = header == null || !header.startsWith("Bearer ") ? null : sessionOf(header.substring(7));
+        if (session == null) {
             throw new ApiException(401, "UNAUTHORIZED", "Sessão inválida. Abra o link exibido pelo 'morph web'.");
         }
+        return session;
     }
 
-    /** Exchanges the single-use code for the session token. */
+    /** Exchanges the single-use code for the token of a new session. */
     String redeem(String code) {
         String expected = launchCode.get();
         if (code == null || !same(code, expected) || !launchCode.compareAndSet(expected, randomSecret())) {
@@ -90,7 +105,24 @@ final class RequestGuard {
                     "Este link já foi usado. Use o link mais recente exibido no terminal.");
         }
         onNewCode.accept(launchCode.get());
+        if (sessionsByToken.size() >= MAX_SESSIONS) {
+            throw new ApiException(409, "TOO_MANY_SESSIONS",
+                    "Há janelas demais abertas. Encerre o Morph e inicie-o novamente.");
+        }
+        String token = randomSecret();
+        sessionsByToken.put(token, randomSecret());
         return token;
+    }
+
+    /** Compares against every token in constant time, so response times say nothing about a guess. */
+    private String sessionOf(String presented) {
+        String found = null;
+        for (Map.Entry<String, String> entry : sessionsByToken.entrySet()) {
+            if (same(presented, entry.getKey())) {
+                found = entry.getValue();
+            }
+        }
+        return found;
     }
 
     private static boolean same(String a, String b) {

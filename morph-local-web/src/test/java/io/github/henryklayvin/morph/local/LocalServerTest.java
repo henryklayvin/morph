@@ -288,6 +288,49 @@ class LocalServerTest {
         assertNotEquals(used, code(server.launchUrl()));
     }
 
+    /** A code redeemed by someone else (read from the list of processes, say) must not open the user's files. */
+    @Test
+    void eachLinkOpensASessionThatSeesOnlyItsOwnFiles() throws Exception {
+        JsonNode file = upload("private.png", Files.readAllBytes(FIXTURES.resolve("alpha.png")));
+        JsonNode job = finish(createJob("""
+                {"inputs":["%s"],"target":"jpeg"}""".formatted(id(file))));
+        String intruder = redeem(code(server.launchUrl())).get("token").asString();
+        assertNotEquals(token, intruder);
+
+        for (String[] call : new String[][] {{"GET", "/jobs/" + id(job)}, {"GET", "/jobs/" + id(job) + "/outputs/0"},
+                {"POST", "/jobs/" + id(job) + "/cancel"}}) {
+            HttpRequest request = HttpRequest.newBuilder(uri("/api/v1" + call[1]))
+                    .header("Authorization", "Bearer " + intruder).method(call[0], BodyPublishers.noBody()).build();
+            HttpResponse<String> response = http.send(request, BodyHandlers.ofString());
+            assertEquals(404, response.statusCode(), call[1]);
+            assertEquals("NOT_FOUND", errorCode(response));
+        }
+        HttpRequest reuse = HttpRequest.newBuilder(uri("/api/v1/jobs")).header("Authorization", "Bearer " + intruder)
+                .header("Content-Type", "application/json").POST(BodyPublishers.ofString("""
+                        {"inputs":["%s"],"target":"webp"}""".formatted(id(file)))).build();
+        assertEquals(404, http.send(reuse, BodyHandlers.ofString()).statusCode());
+        for (String path : List.of("/files/" + id(file), "/jobs/" + id(job))) {
+            HttpRequest erase = HttpRequest.newBuilder(uri("/api/v1" + path))
+                    .header("Authorization", "Bearer " + intruder).DELETE().build();
+            assertEquals(204, http.send(erase, BodyHandlers.ofString()).statusCode(), "must not reveal anything");
+        }
+
+        // Nothing was removed: the owner still has both.
+        assertEquals(200, get("/api/v1/jobs/" + id(job) + "/outputs/0").statusCode());
+        assertEquals("SUCCEEDED", finish(createJob("""
+                {"inputs":["%s"],"target":"webp"}""".formatted(id(file)))).get("state").asString());
+    }
+
+    @Test
+    void theNumberOfSessionsIsBounded() throws Exception {
+        for (int i = 1; i < RequestGuard.MAX_SESSIONS; i++) {
+            assertNotEquals(null, redeem(code(server.launchUrl())).get("token"));
+        }
+        JsonNode refused = redeem(code(server.launchUrl()));
+        assertEquals("TOO_MANY_SESSIONS", refused.get("error").get("code").asString());
+        assertEquals(200, get("/api/v1/info").statusCode(), "existing sessions keep working");
+    }
+
     @Test
     void bodiesMustUseNonSimpleContentTypes() throws Exception {
         for (String type : List.of("text/plain", "multipart/form-data; boundary=x",

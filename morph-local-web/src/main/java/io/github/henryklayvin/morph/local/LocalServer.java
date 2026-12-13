@@ -55,6 +55,7 @@ public final class LocalServer implements AutoCloseable {
     private static final String UI_ROOT = "/morph-web";
     private static final String API = "/api/v1";
     private static final int MAX_JSON_BYTES = 64 * 1024;
+    private static final String SESSION = "morph.session";
 
     /**
      * @param port       0 picks a free port
@@ -175,7 +176,7 @@ public final class LocalServer implements AutoCloseable {
         routes.before(guard::checkTransport);
         routes.before(API + "/*", ctx -> {
             if (!ctx.path().equals(API + "/session")) {
-                guard.checkToken(ctx);
+                ctx.attribute(SESSION, guard.checkToken(ctx));
             }
         });
 
@@ -189,18 +190,19 @@ public final class LocalServer implements AutoCloseable {
         routes.get(API + "/capabilities", ctx -> write(ctx, 200, CapabilitiesView.of(engine)));
         routes.post(API + "/files", this::receiveFile);
         routes.delete(API + "/files/{id}", ctx -> {
-            uploads.remove(ctx.pathParam("id"));
+            uploads.remove(session(ctx), ctx.pathParam("id"));
             ctx.status(204);
         });
         routes.post(API + "/jobs", this::createJob);
-        routes.get(API + "/jobs/{id}", ctx -> write(ctx, 200, JobView.of(jobs.require(ctx.pathParam("id")).job())));
+        routes.get(API + "/jobs/{id}", ctx -> write(ctx, 200,
+                JobView.of(jobs.require(session(ctx), ctx.pathParam("id")).job())));
         routes.post(API + "/jobs/{id}/cancel", ctx -> {
-            ConversionJob job = jobs.require(ctx.pathParam("id")).job();
+            ConversionJob job = jobs.require(session(ctx), ctx.pathParam("id")).job();
             job.cancel();
             write(ctx, 200, JobView.of(job));
         });
         routes.delete(API + "/jobs/{id}", ctx -> {
-            jobs.remove(ctx.pathParam("id"));
+            jobs.remove(session(ctx), ctx.pathParam("id"));
             ctx.status(204);
         });
         routes.get(API + "/jobs/{id}/outputs/{index}", this::sendOutput);
@@ -228,13 +230,13 @@ public final class LocalServer implements AutoCloseable {
             throw new ApiException(413, "RESOURCE_LIMIT_EXCEEDED",
                     "O arquivo excede o limite de %d MiB.".formatted(options.maxUploadBytes() >> 20));
         }
-        UploadStore.Upload upload = uploads.receive(fileName(ctx), ctx.bodyInputStream());
+        UploadStore.Upload upload = uploads.receive(session(ctx), fileName(ctx), ctx.bodyInputStream());
         try {
             FormatInspector.Inspection inspection = engine.inspect(upload.asInput());
             upload.format(inspection.source().format());
             write(ctx, 201, FileView.of(upload, inspection.warning().orElse(null), engine));
         } catch (MorphException e) {
-            uploads.remove(upload.id());
+            uploads.remove(session(ctx), upload.id());
             throw e;
         }
     }
@@ -244,7 +246,8 @@ public final class LocalServer implements AutoCloseable {
         if (body.inputs() == null || body.inputs().isEmpty() || body.target() == null) {
             throw ApiException.badRequest("Informe os arquivos e o formato de destino.");
         }
-        List<InputFile> inputs = body.inputs().stream().map(id -> uploads.require(id).asInput()).toList();
+        List<InputFile> inputs = body.inputs().stream()
+                .map(id -> uploads.require(session(ctx), id).asInput()).toList();
         FormatDescriptor target = engine.formats().resolve(body.target());
         Path directory = engine.createTemporaryDirectory("results");
         String base = FileNames.sanitize(FileNames.base(inputs.getFirst().displayName()));
@@ -252,12 +255,12 @@ public final class LocalServer implements AutoCloseable {
                 new ConversionOptions(body.options() == null ? Map.of() : body.options()),
                 new OutputSpec(directory, base, null, ConflictPolicy.RENAME), engine.config().limits());
         ConversionJob job = engine.submit(request);
-        jobs.add(job, directory);
+        jobs.add(session(ctx), job, directory);
         write(ctx, 202, JobView.of(job));
     }
 
     private void sendOutput(Context ctx) throws IOException {
-        ConversionJob job = jobs.require(ctx.pathParam("id")).job();
+        ConversionJob job = jobs.require(session(ctx), ctx.pathParam("id")).job();
         List<OutputFile> outputs = job.result().orElseThrow(ApiException::notFound).outputs();
         int index;
         try {
@@ -277,6 +280,11 @@ public final class LocalServer implements AutoCloseable {
                 .header("Content-Disposition", "attachment; filename*=UTF-8''" + name)
                 .header("Content-Length", Long.toString(output.size()))
                 .result(content);
+    }
+
+    /** Set by the token check that runs before every API call. */
+    private static String session(Context ctx) {
+        return ctx.attribute(SESSION);
     }
 
     private static String fileName(Context ctx) {

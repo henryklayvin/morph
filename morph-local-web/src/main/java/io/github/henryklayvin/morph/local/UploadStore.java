@@ -17,19 +17,22 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Files handed over by the browser, kept in the engine's private temporary area. They are stored under random
- * names; the original name is only ever used as a label.
+ * names; the original name is only ever used as a label. Each file belongs to the session that sent it and does not
+ * exist for any other.
  */
 final class UploadStore {
 
     static final class Upload {
         private final String id = UUID.randomUUID().toString();
+        private final String owner;
         private final Path path;
         private final String name;
         private volatile long size;
         private volatile FormatDescriptor format;
         private volatile Instant lastUse = Instant.now();
 
-        private Upload(Path directory, String name) {
+        private Upload(String owner, Path directory, String name) {
+            this.owner = owner;
             this.path = directory.resolve(id);
             this.name = name;
         }
@@ -65,6 +68,8 @@ final class UploadStore {
     private final long maxStoredBytes;
     private final AtomicLong stored = new AtomicLong();
     private final Map<String, Upload> uploads = new ConcurrentHashMap<>();
+    /** Gone from the list but still on disk: a running conversion holds them open, which Windows protects. */
+    private final Map<Path, Long> undeleted = new ConcurrentHashMap<>();
 
     UploadStore(Path directory, long maxUploadBytes, long maxStoredBytes) {
         this.directory = directory;
@@ -73,8 +78,8 @@ final class UploadStore {
     }
 
     /** Streams to disk; the size is enforced on the bytes received, not on what the client announces. */
-    Upload receive(String name, InputStream body) throws IOException {
-        Upload upload = new Upload(directory, name);
+    Upload receive(String owner, String name, InputStream body) throws IOException {
+        Upload upload = new Upload(owner, directory, name);
         long received = 0;
         long reserved = 0;
         try (OutputStream out = Files.newOutputStream(upload.path)) {
@@ -101,30 +106,53 @@ final class UploadStore {
         return upload;
     }
 
-    Upload require(String id) {
+    /** The same answer for "does not exist" and "belongs to another session": neither may be told apart. */
+    Upload require(String owner, String id) {
         Upload upload = uploads.get(id);
-        if (upload == null) {
+        if (upload == null || !upload.owner.equals(owner)) {
             throw ApiException.notFound();
         }
         return upload;
     }
 
-    void remove(String id) {
-        Upload upload = uploads.remove(id);
-        if (upload != null) {
-            stored.addAndGet(-upload.size);
-            try {
-                Files.deleteIfExists(upload.path);
-            } catch (IOException e) {
-                // In use by a running conversion (Windows); erased with the whole area when the server stops.
-            }
+    /** Idempotent, and silent about files of other sessions: they are neither removed nor revealed. */
+    void remove(String owner, String id) {
+        Upload upload = uploads.get(id);
+        if (upload != null && upload.owner.equals(owner)) {
+            erase(upload);
         }
     }
 
+    /** Also retries the files that could not be erased before. */
     void removeIdle(Duration limit) {
         Instant threshold = Instant.now().minus(limit);
-        uploads.values().stream().filter(u -> u.lastUse.isBefore(threshold)).map(Upload::id).toList()
-                .forEach(this::remove);
+        uploads.values().stream().filter(u -> u.lastUse.isBefore(threshold)).toList().forEach(this::erase);
+        undeleted.forEach((path, size) -> {
+            if (delete(path) && undeleted.remove(path, size)) {
+                stored.addAndGet(-size);
+            }
+        });
+    }
+
+    /** Space is given back only when the bytes are really gone; otherwise the ceiling would not hold. */
+    private void erase(Upload upload) {
+        if (!uploads.remove(upload.id, upload)) {
+            return;
+        }
+        if (delete(upload.path)) {
+            stored.addAndGet(-upload.size);
+        } else {
+            undeleted.put(upload.path, upload.size);
+        }
+    }
+
+    private static boolean delete(Path path) {
+        try {
+            Files.deleteIfExists(path);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static ApiException tooLarge(String message) {
