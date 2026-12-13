@@ -25,7 +25,8 @@ mostra opções, perdas e limitações de cada conversão.
 ## Compilar e executar
 
 Requisitos: JDK 21 ou mais novo e Node 22.12 ou mais novo. No Linux e no macOS, também o `unzip`: sem ele, o `mvnw`
-baixa o Maven em outro formato e recusa o download, porque a soma SHA-256 fixada no projeto é a do `.zip`.
+baixa o Maven em outro formato e recusa o download, porque a soma SHA-256 fixada no projeto é a do `.zip`. No Windows,
+use o `mvnw.cmd`, que não precisa dele, inclusive no Git Bash.
 
 ```bash
 cd web && npm ci && npm run build:local && cd ..

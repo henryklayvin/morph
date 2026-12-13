@@ -62,7 +62,10 @@ jobs:
         working-directory: web
       - name: Build, test and enforce the Java 21 baseline
         id: build
-        run: set -o pipefail; ./mvnw -B clean verify -Prequire-web 2>&1 | tee maven.log
+        # Windows uses its own wrapper, as people on Windows do: the sh one needs unzip, which Git Bash may lack.
+        run: |
+          wrapper=./mvnw; [ "$RUNNER_OS" = Windows ] && wrapper=./mvnw.cmd
+          set -o pipefail; $wrapper -B clean verify -Prequire-web 2>&1 | tee maven.log
         shell: bash
       - name: Maven errors
         if: failure() && steps.build.outcome == 'failure'
