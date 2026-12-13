@@ -39,7 +39,8 @@ Para rodar todas as verificações, em todos os JDKs disponíveis e no navegador
 
 - [Arquitetura](docs/arquitetura.md)
 - [Análise técnica e riscos](docs/analise-tecnica.md)
-- [Segurança e privacidade](docs/seguranca.md)
+- [Segurança e privacidade](docs/seguranca.md) e a [revisão de 2026-12](docs/revisao-seguranca-2026-12.md)
+- [Relatar uma falha de segurança](SECURITY.md)
 - [Compatibilidade](docs/compatibilidade.md)
 - [Relatório da Fase 0](docs/relatorio-fase-0.md): testes, resultados e limitações
 - [Decisões arquiteturais](docs/adr/README.md)

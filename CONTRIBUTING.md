@@ -16,13 +16,15 @@ node scripts/verify.mjs
 
 Para incluir o JDK 25, extraia um em `.tools/jdk-25` (ignorado pelo Git) ou informe os JDKs em `MORPH_JDKS`.
 
-O CI roda em Windows, Linux e macOS, com JDK 21 e 25, nos pushes para `main` e para branches `ci/**` e em pull
-requests. Além dos testes:
+O CI roda em Windows, Linux e macOS, com JDK 21 e 25, a cada push em qualquer branch e em pull requests vindos de
+forks. Além dos testes:
 
 - `node scripts/test-report.mjs` reprova se algum teste for pulado onde não deveria. Um teste novo que só faz sentido em
   parte dos sistemas precisa entrar na lista desse roteiro, com o motivo.
 - `InterruptionTest` envia Ctrl+C e mata processos reais. No Windows, usa o PowerShell para dar ao processo um console
   próprio. Rodado em segundo plano por um shell POSIX, o Ctrl+C é ignorado e o teste falha.
+- `scripts/osv-check.mjs` consulta a base OSV e reprova se alguma dependência tiver vulnerabilidade conhecida. Roda
+  também toda segunda-feira, pois uma dependência pode ser declarada vulnerável sem nenhuma mudança aqui.
 - `scripts/offline-check.mjs` (somente Linux) repete as conversões sem interface de rede; o comando está no topo do
   arquivo.
 
@@ -42,6 +44,10 @@ requests. Além dos testes:
 
 Um teste que não falha quando o código está errado não prova nada. Para proteções, quebre o código de propósito e
 confirme que algum teste reprova.
+
+## Falhas de segurança
+
+Nunca em issue pública. Veja [SECURITY.md](SECURITY.md).
 
 ## Licença das contribuições
 
