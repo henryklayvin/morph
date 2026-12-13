@@ -2,14 +2,16 @@ package io.github.henryklayvin.morph.engine;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Safe handling of file names that come from users or from the browser. */
 public final class FileNames {
 
     private static final int MAX_BASE_LENGTH = 120;
-    private static final Set<String> WINDOWS_RESERVED = Set.of("con", "prn", "aux", "nul",
-            "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
-            "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9");
+    /** Device names: Windows opens the device instead of a file, whatever the extension. */
+    private static final Set<String> WINDOWS_RESERVED = Set.of("con", "prn", "aux", "nul", "conin$", "conout$");
+    /** COM and LPT followed by a digit, superscripts included (COM¹ is a device too). */
+    private static final Pattern WINDOWS_PORT = Pattern.compile("(com|lpt)[0-9¹²³]");
 
     private FileNames() {
     }
@@ -52,8 +54,10 @@ public final class FileNames {
             name = name.substring(0, end);
         }
         name = name.replaceAll("^[. ]+|[. ]+$", "");
-        String stem = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;
-        if (WINDOWS_RESERVED.contains(stem.toLowerCase(Locale.ROOT))) {
+        // Windows ignores spaces before the extension, so "con .png" is the console as well.
+        String stem = (name.contains(".") ? name.substring(0, name.indexOf('.')) : name).stripTrailing()
+                .toLowerCase(Locale.ROOT);
+        if (WINDOWS_RESERVED.contains(stem) || WINDOWS_PORT.matcher(stem).matches()) {
             name = "_" + name;
         }
         return name.isEmpty() ? "arquivo" : name;
