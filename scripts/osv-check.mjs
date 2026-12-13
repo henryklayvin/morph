@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { annotate, annotateCrashes } from './annotate.mjs';
+import { annotate, annotateCrashes, annotateMavenErrors } from './annotate.mjs';
 
 annotateCrashes('Dependency check');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,10 +58,16 @@ function mavenPackages() {
     const args = ['-B', '-q', 'compile', 'dependency:list', `-DoutputFile=${list}`, '-DappendOutput=true'];
     const windows = process.platform === 'win32';
     // On Windows mvnw is a .cmd that needs a shell; the arguments are constants and a path without spaces.
-    const { status } = windows
-      ? spawnSync([String.raw`.\mvnw.cmd`, ...args].join(' '), { cwd: root, stdio: 'inherit', shell: true })
-      : spawnSync('./mvnw', args, { cwd: root, stdio: 'inherit' });
-    if (status !== 0) throw new Error('Maven could not list the dependencies');
+    const options = { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 };
+    const maven = windows
+      ? spawnSync([String.raw`.\mvnw.cmd`, ...args].join(' '), { ...options, shell: true })
+      : spawnSync('./mvnw', args, options);
+    if (maven.status !== 0) {
+      const output = `${maven.stdout ?? ''}${maven.stderr ?? ''}${maven.error ?? ''}`;
+      console.log(output);
+      annotateMavenErrors('Dependency check: Maven', output);
+      throw new Error('Maven could not list the dependencies');
+    }
     const unique = new Map();
     for (const line of readFileSync(list, 'utf8').split('\n')) {
       const parts = line.trim().split(' ')[0].split(':');

@@ -17,3 +17,11 @@ export function annotateCrashes(title) {
     process.exit(1);
   });
 }
+
+/** Publishes the [ERROR] lines of a Maven build, or its last lines when there are none. */
+export function annotateMavenErrors(title, output) {
+  const noise = /Re-run Maven|To see the full stack|For more information|\[Help 1\]|After correcting|mvn <args>|^\[ERROR\]\s*$/;
+  const lines = output.split(/\r?\n/);
+  const errors = lines.filter((l) => l.startsWith('[ERROR]') && !noise.test(l));
+  annotate('error', title, (errors.length ? errors : lines.slice(-30)).slice(0, 40).join('\n'));
+}
