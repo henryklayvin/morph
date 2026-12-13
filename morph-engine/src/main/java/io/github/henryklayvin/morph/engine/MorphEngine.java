@@ -38,7 +38,7 @@ public final class MorphEngine implements AutoCloseable {
         this.config = config;
         this.registry = new ProviderRegistry(providers);
         this.workspaces = new Workspaces(config.temporaryRoot());
-        this.pipeline = new ConversionPipeline(registry, workspaces);
+        this.pipeline = new ConversionPipeline(registry, workspaces, ProviderRunner.of(config.isolation()));
         this.workers = Executors.newFixedThreadPool(config.workers(), daemon("morph-worker"));
         this.watchdog = Executors.newSingleThreadScheduledExecutor(daemon("morph-watchdog"));
     }
