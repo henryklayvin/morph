@@ -72,7 +72,8 @@ final class ChildProcessRunner implements ProviderRunner {
     }
 
     private Process start(ConversionPlan plan, Path workDirectory) throws MorphException {
-        List<String> command = new ArrayList<>(List.of(isolation.java().toString(),
+        List<String> command = new ArrayList<>(isolation.sandbox().prefix());
+        command.addAll(List.of(isolation.java().toString(),
                 "-Xmx" + (Isolation.heapFor(plan.request().limits()) >> 20) + "m",
                 // Libraries that create temporary files do so in the work directory, erased with it.
                 "-Djava.io.tmpdir=" + workDirectory));

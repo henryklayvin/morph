@@ -7,6 +7,10 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -87,6 +91,20 @@ public final class FakeWorkerMain {
                     Map.of(), file -> {
                         throw new IllegalStateException("decoder failed on the output");
                     }));
+            case "network" -> {
+                // What code that took over the child would try: reach something, here the test's own listener.
+                String outcome;
+                try (Socket socket = new Socket()) {
+                    socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(),
+                            Integer.getInteger("morph.fake.port")), 3000);
+                    socket.getOutputStream().write(1);
+                    outcome = "connected";
+                } catch (IOException e) {
+                    outcome = "blocked";
+                }
+                context.warn(outcome);
+                yield FakeProvider.writeJpeg(context);
+            }
             case "temp-file" -> {
                 Files.writeString(Files.createTempFile("library-", ".tmp"), "spooled by a library");
                 yield FakeProvider.writeJpeg(context);
