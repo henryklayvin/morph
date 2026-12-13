@@ -380,7 +380,12 @@ class LocalServerTest {
     @Test
     void oversizedUploadsAreCutOffAndErased() throws Exception {
         byte[] big = new byte[(1 << 20) + 1];
-        assertEquals(413, uploadRaw("big.png", big).statusCode());
+        // The server refuses an announced size without reading the body and closes the connection. A client still
+        // sending would sometimes see that close before the answer; asking first, as HTTP allows, it never does.
+        HttpRequest announced = authorized("/api/v1/files").header("Content-Type", "application/octet-stream")
+                .header("X-Morph-Filename", "big.png").expectContinue(true)
+                .POST(BodyPublishers.ofByteArray(big)).build();
+        assertEquals(413, http.send(announced, BodyHandlers.ofString()).statusCode());
         // Same without announcing the size.
         HttpRequest chunked = authorized("/api/v1/files").header("Content-Type", "application/octet-stream")
                 .header("X-Morph-Filename", "big.png")
