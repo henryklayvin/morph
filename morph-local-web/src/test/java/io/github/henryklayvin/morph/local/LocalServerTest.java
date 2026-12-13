@@ -358,14 +358,18 @@ class LocalServerTest {
         }
     }
 
-    /** Refused by Jetty before Morph sees them: the answer must not be an unprotected HTML page. */
+    /**
+     * Refused by Jetty before Morph sees them: the answer must not be an unprotected HTML page. An oversized header
+     * (431) takes the same path but is not tried here: Jetty closes the connection with part of it unread, and the
+     * operating system may then reset it and drop the answer before the client reads it, as macOS did in the CI.
+     */
     @ParameterizedTest
     @ValueSource(strings = {"GET /%2e%2e/%2e%2e/META-INF/MANIFEST.MF HTTP/1.1\r\nHost: {host}",
             "GET /index.html%00.js HTTP/1.1\r\nHost: {host}", "GET / HTTP/1.1\r\nHost: {host}.",
-            "GET / HTTP/1.1\r\nHost: {host}\r\nX-Big: {big}", "GET / HTTP/1.1"})
+            "GET / HTTP/1.1"})
     void requestsRefusedByJettyGetTheSameProtection(String request) throws Exception {
         String response = raw(request.replace("{host}", "127.0.0.1:" + server.port())
-                .replace("{big}", "a".repeat(100_000)) + "\r\nConnection: close\r\n\r\n");
+                + "\r\nConnection: close\r\n\r\n");
         String head = response.substring(0, Math.max(0, response.indexOf("\r\n\r\n"))).toLowerCase();
         assertTrue(response.matches("(?s)HTTP/1.1 4\\d\\d .*"), response);
         assertTrue(head.contains("content-security-policy: default-src 'none'"), head);
