@@ -157,6 +157,7 @@ public final class LocalServer implements AutoCloseable {
         config.http.compressionStrategy = CompressionStrategy.NONE;
         config.http.maxRequestSize = MAX_JSON_BYTES;
         config.jetty.threadPool = new QueuedThreadPool(32, 4);
+        config.jetty.modifyServer(server -> server.setErrorHandler(new ErrorPages()));
         config.jetty.modifyHttpConfiguration(http -> {
             http.setSendServerVersion(false);
             http.setSendDateHeader(false);

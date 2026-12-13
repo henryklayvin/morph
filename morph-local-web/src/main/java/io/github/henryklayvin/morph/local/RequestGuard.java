@@ -25,7 +25,7 @@ import java.util.function.Consumer;
  */
 final class RequestGuard {
 
-    private static final Map<String, String> SECURITY_HEADERS = Map.of(
+    static final Map<String, String> SECURITY_HEADERS = Map.of(
             "Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "
                     + "img-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; "
                     + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
